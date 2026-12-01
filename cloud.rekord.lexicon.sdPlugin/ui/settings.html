@@ -246,6 +246,7 @@
         <optgroup label="DeckConnect">
           <option value="DeckConnect_LoadDeck">Load selected track to deck</option>
           <option value="DeckConnect_LoadEmptyDeck">Load selected track to empty deck</option>
+          <option value="DeckConnect_FindDeckTrack">Find track on deck</option>
         </optgroup>
         <optgroup label="Plugins">
           <option value="PluginRunActionByName">Run action</option>
@@ -524,7 +525,7 @@
         document.querySelector('#lexiconSecondsRow').classList.add('sdpi-hidden')
       }
 
-      if (['DeckConnect_LoadDeck'].includes(action)) {
+      if (['DeckConnect_LoadDeck', 'DeckConnect_FindDeckTrack'].includes(action)) {
         document.querySelector('#lexiconDeckRow').classList.remove('sdpi-hidden')
       } else {
         document.querySelector('#lexiconDeckRow').classList.add('sdpi-hidden')
