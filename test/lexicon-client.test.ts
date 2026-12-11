@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { APP_NAME, buildControlBody, DEFAULT_PORT, isValidPort, LexiconClient } from '../src/lexicon-client.ts'
+import { APP_NAME, buildControlBody, buildReleaseBody, DEFAULT_PORT, isValidPort, LexiconClient } from '../src/lexicon-client.ts'
 import type { ILexiconSettings } from '../src/lexicon-client.ts'
 
 function memoryStore (initial: ILexiconSettings = {}) {
@@ -156,5 +156,37 @@ describe('LexiconClient', () => {
     await client.runAction(BODY)
 
     assert.equal(store.writes.filter(x => 'status' in x).length, 1)
+  })
+})
+
+describe('buildReleaseBody', () => {
+  test('ends Cue and Trigger cue when the key goes up', () => {
+    assert.deepEqual(buildReleaseBody({ action: 'MusicPlayer_Cue' }), { ...buildControlBody({ action: 'MusicPlayer_Cue' }), release: true })
+    assert.equal(buildReleaseBody({ action: 'MusicPlayer_Hotcue', index: 2 }).parameters.index, 1)
+  })
+
+  test('gives nothing for an action that does not hold, which a release would only run again on older Lexicon', () => {
+    assert.equal(buildReleaseBody({ action: 'MusicPlayer_CuePlay' }), null)
+    assert.equal(buildReleaseBody({ action: 'MusicPlayer_TogglePlay' }), null)
+    assert.equal(buildReleaseBody({}), null)
+  })
+})
+
+describe('LexiconClient.releaseAction', () => {
+  test('sends the release with the token, and leaves the status alone when Lexicon turns it down', async () => {
+    const store = memoryStore({ token: 'harder-better', status: 'Connected to Lexicon on port 48624.' })
+    const lexicon = fakeLexicon(400, { errorCode: 5, message: '"release" is not allowed' })
+
+    await new LexiconClient(store, lexicon.fetchFn).releaseAction(buildReleaseBody({ action: 'MusicPlayer_Cue' }))
+
+    assert.equal(JSON.parse(lexicon.calls[0].init.body as string).release, true)
+    assert.equal((lexicon.calls[0].init.headers as Record<string, string>).Authorization, 'Bearer harder-better')
+    assert.deepEqual(store.writes, [])
+  })
+
+  test('does not throw when Lexicon is not running', async () => {
+    const fetchFn = (async () => { throw new Error('ECONNREFUSED') }) as unknown as typeof fetch
+
+    await new LexiconClient(memoryStore(), fetchFn).releaseAction({ action: 'MusicPlayer_Cue', release: true })
   })
 })

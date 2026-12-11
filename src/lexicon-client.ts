@@ -75,6 +75,24 @@ export function buildControlBody (settings: IKeySettings): { action: string, par
   }
 }
 
+/**
+ * Actions that last while the key is held, like Cue on a CDJ: Cue on a stopped track plays from the cue point until the
+ * key goes up, then jumps back. Lexicon ends them on a release call; without one Cue kept playing, just like Cue Play
+ */
+const HOLD_ACTIONS = ['MusicPlayer_Cue', 'MusicPlayer_Hotcue']
+
+/**
+ * The POST /v1/control body that ends a held action when its key goes up, or null for an action that doesn't hold.
+ * Lexicon before 1.12.11 rejects the release field, so there it does nothing rather than running the action again
+ */
+export function buildReleaseBody (settings: IKeySettings): { action: string, parameters: object, release: true } | null {
+  const body = buildControlBody(settings)
+
+  if (!body || !HOLD_ACTIONS.includes(body.action)) return null
+
+  return { ...body, release: true }
+}
+
 export class LexiconClient {
   // Written out rather than as constructor parameter properties, which `node --test` cannot strip
   private readonly store: ILexiconStore
@@ -91,22 +109,10 @@ export class LexiconClient {
     const settings = await this.store.get()
     const port = isValidPort(settings.port) ? settings.port : DEFAULT_PORT
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'X-Lexicon-App': APP_NAME
-    }
-
-    if (settings.token) headers.Authorization = `Bearer ${settings.token}`
-
     let response: Response
 
     try {
-      response = await this.fetchFn(`http://127.0.0.1:${port}/v1/control`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-      })
+      response = await this.post(settings, port, body)
     } catch (error) {
       this.log(`could not reach Lexicon on port ${port}: ${(error as Error)?.message}`)
 
@@ -143,6 +149,39 @@ export class LexiconClient {
 
     // Let in, but the action itself failed (an unknown action, a missing selection): the connection is fine
     return this.finish(settings, false, `Lexicon could not run this action: ${message ?? response.status}`)
+  }
+
+  /**
+   * Ends a held action (see buildReleaseBody). Quiet: it leaves the status on the settings page alone and never fails,
+   * as the press before it already said whether Lexicon could be reached
+   */
+  async releaseAction (body: object): Promise<void> {
+    const settings = await this.store.get()
+    const port = isValidPort(settings.port) ? settings.port : DEFAULT_PORT
+
+    try {
+      const response = await this.post(settings, port, body)
+
+      if (!response.ok) this.log(`Lexicon answered ${response.status} to a release`)
+    } catch (error) {
+      this.log(`could not send a release to Lexicon on port ${port}: ${(error as Error)?.message}`)
+    }
+  }
+
+  private post (settings: ILexiconSettings, port: number, body: object): Promise<Response> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Lexicon-App': APP_NAME
+    }
+
+    if (settings.token) headers.Authorization = `Bearer ${settings.token}`
+
+    return this.fetchFn(`http://127.0.0.1:${port}/v1/control`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    })
   }
 
   private async finish (settings: ILexiconSettings, ok: boolean, status: string): Promise<ILexiconResult> {
